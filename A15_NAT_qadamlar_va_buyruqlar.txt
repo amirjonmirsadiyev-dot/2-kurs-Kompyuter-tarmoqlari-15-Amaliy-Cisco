@@ -1,0 +1,91 @@
+15-AMALIY: STATIK VA DINAMIK NAT — Cisco Packet Tracer 9.0.1
+=================================================================
+Fayl nomi: 2-kurs Kompyuter tarmoqlari 15-Amaliy Cisco.pkt
+
+1. TOPOLOGIYA
+  CHEGARA-R1 (2911)  G0/0 -- SW1 G0/1           (Straight-Through)
+  CHEGARA-R1 (2911)  G0/1 -- ISP G0/0           (Copper Cross-Over)
+  ISP (2911)         G0/1 -- SW-INT G0/1        (Straight-Through)
+  PC0, PC1, PC2, Server0  -- SW1 Fa0/1..Fa0/4
+  Tashqi-PC, Internet-Server -- SW-INT Fa0/1..Fa0/2
+
+2. IP MANZILLAR
+  CHEGARA-R1 G0/0   192.168.10.1/24     ip nat inside
+  CHEGARA-R1 G0/1   203.0.113.2/30      ip nat outside
+  ISP G0/0          203.0.113.1/30
+  ISP G0/1          198.51.100.1/24
+  PC0 / PC1 / PC2   192.168.10.11 / .12 / .13   shlyuz 192.168.10.1
+  Server0 (web)     192.168.10.100              shlyuz 192.168.10.1
+  Tashqi-PC         198.51.100.10/24            shlyuz 198.51.100.1
+  Internet-Server   198.51.100.100/24           shlyuz 198.51.100.1
+  Ommaviy blok: 209.165.200.224/27 (.225 statik, .226-.227 dinamik pool)
+
+3. ISP
+enable
+configure terminal
+hostname ISP
+no ip domain-lookup
+interface gigabitEthernet 0/0
+ ip address 203.0.113.1 255.255.255.252
+ no shutdown
+interface gigabitEthernet 0/1
+ ip address 198.51.100.1 255.255.255.0
+ no shutdown
+ exit
+ip route 209.165.200.224 255.255.255.224 203.0.113.2
+end
+write memory
+
+4. CHEGARA-R1 — avval NAT siz (3-topshiriq)
+enable
+configure terminal
+hostname CHEGARA-R1
+no ip domain-lookup
+interface gigabitEthernet 0/0
+ ip address 192.168.10.1 255.255.255.0
+ no shutdown
+interface gigabitEthernet 0/1
+ ip address 203.0.113.2 255.255.255.252
+ no shutdown
+ exit
+ip route 0.0.0.0 0.0.0.0 203.0.113.1
+end
+  -> PC0: ping 198.51.100.100  => ishlamaydi (ISP 192.168.10.0/24 ga yo'l bilmaydi)
+
+5. Inside/outside + Statik NAT (4-5-topshiriq)
+configure terminal
+interface gigabitEthernet 0/0
+ ip nat inside
+interface gigabitEthernet 0/1
+ ip nat outside
+ exit
+ip nat inside source static 192.168.10.100 209.165.200.225
+end
+  -> Tashqi-PC: ping 209.165.200.225, Web Browser http://209.165.200.225
+  -> show ip nat translations
+
+6. Dinamik NAT (6-topshiriq)
+configure terminal
+access-list 1 permit 192.168.10.0 0.0.0.255
+ip nat pool OFIS 209.165.200.226 209.165.200.227 netmask 255.255.255.224
+ip nat inside source list 1 pool OFIS
+end
+copy running-config startup-config
+
+7. TEKSHIRISH (7-8-topshiriq)
+  PC0, PC1: ping 198.51.100.100        => ishlaydi (.226, .227)
+  show ip nat translations
+  PC2: ping 198.51.100.100             => ishlamaydi (pool tugagan)
+  show ip nat statistics               => misses oshadi
+  clear ip nat translation *
+  PC2: ping 198.51.100.100             => ishlaydi
+  Simulation: PC0 -> 198.51.100.100, CHEGARA-R1 da In/Out PDU:
+     manba 192.168.10.11 -> 209.165.200.226
+
+8. MUSTAQIL TOPSHIRIQ (FTP)
+  Server1 192.168.10.101 (SW1 Fa0/5), FTP yoqilgan
+  CHEGARA-R1: ip nat inside source static 192.168.10.101 209.165.200.228
+  Tashqi-PC: ftp 209.165.200.228  (cisco / cisco)
+  50 xodim uchun dinamik NAT: 50 ta ommaviy manzil kerak -> kamida /26 blok
+  (64 manzil, 62 foydali). Bu juda tejamsiz — PAT (NAT overload) bitta manzil bilan
+  minglab ulanishni ko'tara oladi.
